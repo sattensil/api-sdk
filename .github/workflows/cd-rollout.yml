@@ -1,0 +1,40 @@
+name: AI Configs CD (progressive rollout)
+
+on:
+  workflow_dispatch:
+    inputs:
+      percent:
+        description: "Percent of traffic to candidate (0-100)"
+        required: true
+        type: number
+  schedule:
+    - cron: '0 * * * *'
+
+jobs:
+  rollout:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python with uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Apply rollout percent
+        env:
+          LD_PROJECT_KEY: ${{ secrets.LD_PROJECT_KEY }}
+          LD_CONFIG_KEY: ${{ secrets.LD_CONFIG_KEY }}
+          LD_ENV_KEY: ${{ secrets.LD_ENV_KEY }}
+          LD_ACCESS_TOKEN: ${{ secrets.LD_ACCESS_TOKEN }}
+        run: |
+          PERCENT=${{ github.event.inputs.percent || 0 }}
+          python scripts/rollout_controller.py --percent "$PERCENT"
+
+

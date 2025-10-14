@@ -1,0 +1,28 @@
+name: support_assistant
+description: >-
+  Support assistant AI Config variation spec (declarative). Defines prompts, model, parameters, and optional tools.
+
+# Model reference: prefer referring to a modelConfig you create via the LD API.
+# This value is consumed by the publisher script to set value.modelConfigKey on the variation.
+modelConfigKey: "openai__gpt-4o-mini"
+
+parameters:
+  temperature: 0.2
+  maxTokens: 1024
+
+# Prompt messages; the LD AI SDK will customize these by substituting variables like {{ ldctx.* }} at runtime.
+messages:
+  - role: system
+    content: >-
+      You are a helpful, concise support assistant. Prefer short answers with actionable steps.
+      Use the customer's plan information {{ ldctx.plan }} to tailor depth and suggestions.
+  - role: user
+    content: >-
+      {{ input }}
+
+# Optional tools definition (kept empty here). If you add tools, also ensure your runtime uses an agent-aware model.
+tools: []
+
+# Variation naming convention suggestion (the script can derive a default if omitted).
+variationKey: "support_assistant__gpt-4o-mini__2025-10-09"
+

@@ -1,0 +1,29 @@
+# Declarative progressive schedule and guard thresholds used by the rollout controller.
+
+contextKind: user
+bucketBy: key
+
+candidateVariationKey: "support_assistant__gpt-4o-mini__2025-10-09"
+controlVariationKey: "support_assistant__control"
+
+steps:
+  - percent: 1
+    minDurationMinutes: 30
+  - percent: 5
+    minDurationMinutes: 60
+  - percent: 25
+    minDurationMinutes: 180
+  - percent: 50
+    minDurationMinutes: 240
+  - percent: 100
+    minDurationMinutes: 240
+
+guards:
+  # Example guard thresholds your bot can enforce. Adjust to fit your metrics.
+  latencyP95Ms:
+    maxRelativeIncrease: 0.15
+  errorRate:
+    maxRelativeIncrease: 0.10
+  tokenCostPerRequestUsd:
+    maxAbsolute: 0.01
+

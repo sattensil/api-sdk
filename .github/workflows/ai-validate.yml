@@ -1,0 +1,76 @@
+name: Validate AI Config
+
+on:
+  pull_request:
+    paths:
+      - 'ai/configs/**'
+      - 'scripts/ai_configs/**'
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - 'ai/configs/**'
+
+jobs:
+  validate:
+    name: Validate AI Configuration
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyyaml
+
+      - name: Validate manifest.yaml
+        run: |
+          python scripts/ai_configs/validate_configs.py ai/configs/manifest.yaml
+
+      - name: Check for required secrets
+        run: |
+          if [ -z "${{ secrets.LD_API_KEY }}" ]; then
+            echo "❌ LD_API_KEY secret not configured"
+            exit 1
+          fi
+          if [ -z "${{ secrets.MISTRAL_API_KEY }}" ]; then
+            echo "⚠️  MISTRAL_API_KEY secret not configured (needed for demo app)"
+          fi
+          echo "✅ Required secrets configured"
+
+      - name: Post validation results
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+
+            // Read validation output
+            const comment = `## AI Config Validation Results
+
+            ${process.env.VALIDATION_OUTPUT || 'Validation completed'}
+
+            **Configuration Summary:**
+            - Project: ai-ci-cd-demo
+            - AI Config: support_assistant
+            - Environment: ${{ github.event_name == 'pull_request' && 'test (preview)' || 'test' }}
+
+            ${context.eventName === 'pull_request' ? '**Next Steps:** Merge to deploy to test environment' : ''}
+            `;
+
+            if (context.eventName === 'pull_request') {
+              github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: comment
+              });
+            }

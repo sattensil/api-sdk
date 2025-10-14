@@ -1,0 +1,57 @@
+# AI Configs Cookbook Manifest
+# Define your project, AI configs, and variations here
+
+project:
+  key: "ai-cookbook-demo"
+  name: "AI Cookbook Demo"
+  
+  environment:
+    - key: production
+      name: Production
+      color: "00AA00"
+  
+  ai_config:
+    - key: "support_assistant"
+      name: "Support Assistant"
+      provider: "openai"
+      modelId: "gpt-4o-mini-2024-07-18"
+      
+      variations:
+        # Initial disabled variation (required for AI Config creation)
+        - key: "disabled"
+          name: "disabled"
+          instructions: ""
+          tools: []
+          parameters:
+            temperature: 0.0
+            maxTokens: 1024
+        
+        # Main candidate variation
+        - key: "support_assistant__gpt-4o-mini__2025-10-09"
+          name: "support_assistant__gpt-4o-mini__2025-10-09"
+          instructions: "You are a helpful, concise support assistant. Prefer short answers with actionable steps. Use the customer's plan information {{ ldctx.plan }} to tailor depth and suggestions."
+          tools: []
+          parameters:
+            temperature: 0.2
+            maxTokens: 1024
+        
+        # Control variation
+        - key: "support_assistant__control"
+          name: "support_assistant__control"
+          instructions: "You are a conservative, helpful support assistant. Always provide safe, standard responses."
+          tools: []
+          parameters:
+            temperature: 0.1
+            maxTokens: 1024
+      
+      targeting:
+        defaultVariation: "control"
+        rules: []
+
+# Model config key mapping (LaunchDarkly global keys)
+modelConfigKeys:
+  "gpt-4o-mini-2024-07-18": "OpenAI.gpt-4o-mini-2024-07-18"
+  "gpt-4o": "OpenAI.gpt-4o"
+  "claude-3-5-sonnet-20241022": "Anthropic.claude-3-7-sonnet-latest"
+  "claude-3-5-haiku-20241022": "Anthropic.claude-3-5-haiku-20241022"
+

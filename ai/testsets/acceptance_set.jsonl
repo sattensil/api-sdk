@@ -1,0 +1,3 @@
+{"id":"reset-password-steps","input":"How do I reset my password?","expect_contains":"Settings"}
+{"id":"upgrade-plan","input":"How can I upgrade my plan?","expect_contains":"billing"}
+

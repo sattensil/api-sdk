@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Chatbot Demo - CI/CD</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .chat-container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            width: 100%;
+            max-width: 800px;
+            height: 600px;
+            display: flex;
+            flex-direction: column;
+        }
+        .chat-header {
+            background: #667eea;
+            color: white;
+            padding: 20px;
+            border-radius: 12px 12px 0 0;
+        }
+        .chat-header h1 { font-size: 24px; margin-bottom: 5px; }
+        .chat-header .status { font-size: 12px; opacity: 0.9; }
+        .variation-badge {
+            display: inline-block;
+            background: rgba(255,255,255,0.2);
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 11px;
+            margin-left: 10px;
+        }
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: #f7f7f7;
+        }
+        .message {
+            margin-bottom: 16px;
+            display: flex;
+            align-items: flex-start;
+        }
+        .message.user { justify-content: flex-end; }
+        .message.bot { justify-content: flex-start; }
+        .message-bubble {
+            max-width: 70%;
+            padding: 12px 16px;
+            border-radius: 18px;
+            word-wrap: break-word;
+        }
+        .message.user .message-bubble {
+            background: #667eea;
+            color: white;
+        }
+        .message.bot .message-bubble {
+            background: white;
+            color: #333;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .message-meta {
+            font-size: 10px;
+            opacity: 0.6;
+            margin-top: 4px;
+        }
+        .chat-input-container {
+            padding: 20px;
+            border-top: 1px solid #eee;
+            background: white;
+            border-radius: 0 0 12px 12px;
+        }
+        .chat-input-form {
+            display: flex;
+            gap: 10px;
+        }
+        .chat-input {
+            flex: 1;
+            padding: 12px 16px;
+            border: 2px solid #eee;
+            border-radius: 24px;
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .chat-input:focus {
+            border-color: #667eea;
+        }
+        .send-button {
+            padding: 12px 24px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 24px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background 0.2s;
+        }
+        .send-button:hover { background: #5568d3; }
+        .send-button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 10px;
+            color: #999;
+        }
+        .loading.active { display: block; }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            <h1>
+                AI Support Assistant
+                <span class="variation-badge" id="variation-badge">--</span>
+            </h1>
+            <div class="status">Powered by LaunchDarkly + Mistral AI</div>
+        </div>
+
+        <div class="chat-messages" id="chat-messages">
+            <div class="message bot">
+                <div class="message-bubble">
+                    <div>Hello! I'm your AI support assistant. How can I help you today?</div>
+                    <div class="message-meta">Model: <span id="initial-model">Loading...</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="loading" id="loading">AI is thinking...</div>
+
+        <div class="chat-input-container">
+            <form class="chat-input-form" id="chat-form">
+                <input
+                    type="text"
+                    class="chat-input"
+                    id="message-input"
+                    placeholder="Type your message..."
+                    autocomplete="off"
+                    required
+                />
+                <button type="submit" class="send-button" id="send-button">
+                    Send
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const chatMessages = document.getElementById('chat-messages');
+        const chatForm = document.getElementById('chat-form');
+        const messageInput = document.getElementById('message-input');
+        const sendButton = document.getElementById('send-button');
+        const loading = document.getElementById('loading');
+        const variationBadge = document.getElementById('variation-badge');
+
+        // Generate consistent user ID for session
+        const userId = 'user-' + Math.random().toString(36).substr(2, 9);
+
+        // Add message to chat
+        function addMessage(text, isUser, metadata = {}) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${isUser ? 'user' : 'bot'}`;
+
+            let metaHTML = '';
+            if (!isUser && metadata) {
+                const parts = [];
+                if (metadata.model) parts.push(`Model: ${metadata.model}`);
+                if (metadata.latency_ms) parts.push(`${metadata.latency_ms}ms`);
+                if (parts.length) metaHTML = `<div class="message-meta">${parts.join(' • ')}</div>`;
+            }
+
+            messageDiv.innerHTML = `
+                <div class="message-bubble">
+                    <div>${text}</div>
+                    ${metaHTML}
+                </div>
+            `;
+
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+
+            // Update variation badge
+            if (!isUser && metadata.variation) {
+                variationBadge.textContent = metadata.variation;
+                variationBadge.style.background = metadata.variation === 'control' ?
+                    'rgba(255,255,255,0.2)' : 'rgba(255,215,0,0.3)';
+            }
+        }
+
+        // Send message
+        async function sendMessage(message) {
+            addMessage(message, true);
+            messageInput.value = '';
+            sendButton.disabled = true;
+            loading.classList.add('active');
+
+            try {
+                const response = await fetch('/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message, user_id: userId })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    addMessage(data.response, false, {
+                        model: data.model,
+                        latency_ms: data.latency_ms,
+                        variation: data.variation
+                    });
+                } else {
+                    addMessage(`Error: ${data.error}`, false);
+                }
+            } catch (error) {
+                addMessage(`Error: ${error.message}`, false);
+            } finally {
+                sendButton.disabled = false;
+                loading.classList.remove('active');
+                messageInput.focus();
+            }
+        }
+
+        // Handle form submit
+        chatForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const message = messageInput.value.trim();
+            if (message) sendMessage(message);
+        });
+
+        // Initial health check
+        fetch('/health')
+            .then(r => r.json())
+            .then(data => {
+                document.getElementById('initial-model').textContent =
+                    data.ld_initialized ? 'Ready' : 'Fallback mode';
+            })
+            .catch(() => {
+                document.getElementById('initial-model').textContent = 'Error';
+            });
+    </script>
+</body>
+</html>

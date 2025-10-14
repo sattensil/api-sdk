@@ -1,0 +1,138 @@
+name: AI Configs Cookbook (Minimal)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'ai/configs/**'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'choose: publish or rollout'
+        required: true
+        default: 'publish'
+        type: choice
+        options: [ 'publish', 'rollout' ]
+      percent:
+        description: 'percent to candidate (0-100) for rollout action'
+        required: false
+        type: number
+      candidate:
+        description: 'candidate variation key (for rollout)'
+        required: false
+        type: string
+      control:
+        description: 'control variation key (for rollout)'
+        required: false
+        type: string
+
+jobs:
+  publish:
+    if: github.event_name == 'push' || github.event.inputs.action == 'publish'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup yq
+        uses: mikefarah/yq@v4
+
+      - name: Build variation payload from YAML
+        id: build
+        env:
+          LD_PROJECT_KEY: ${{ secrets.LD_PROJECT_KEY }}
+          LD_CONFIG_KEY: ${{ secrets.LD_CONFIG_KEY }}
+        run: |
+          CONFIG_JSON=$(yq -o=json '.' ai/configs/support_assistant.yaml)
+          VAR_KEY=$(echo "$CONFIG_JSON" | jq -r '(.variationKey // ( .name + "__" + .modelConfigKey + "__" + (now|strflocaltime("%Y%m%d")) ))')
+          echo "variation_key=$VAR_KEY" >> $GITHUB_OUTPUT
+          echo "$CONFIG_JSON" | jq '{
+            key: (.variationKey // ( .name + "__" + .modelConfigKey + "__" + (now|strflocaltime("%Y%m%d")) )),
+            name: (.variationKey // ( .name + "__" + .modelConfigKey + "__" + (now|strflocaltime("%Y%m%d")) )),
+            value: {
+              modelConfigKey: .modelConfigKey,
+              parameters: (.parameters // {}),
+              messages: (.messages // []),
+              tools: (.tools // [])
+            },
+            includeInSnippet: false,
+            archived: false,
+            published: true
+          }' > payload.json
+          cat payload.json
+
+      - name: Create or update variation via API
+        env:
+          LD_ACCESS_TOKEN: ${{ secrets.LD_ACCESS_TOKEN }}
+          LD_PROJECT_KEY: ${{ secrets.LD_PROJECT_KEY }}
+          LD_CONFIG_KEY: ${{ secrets.LD_CONFIG_KEY }}
+        run: |
+          set -e
+          BASE="https://app.launchdarkly.com"
+          VAR_KEY='${{ steps.build.outputs.variation_key }}'
+          # Try create
+          set +e
+          curl -sS -f -X POST "$BASE/api/v2/projects/$LD_PROJECT_KEY/ai-configs/$LD_CONFIG_KEY/variations" \
+            -H "Authorization: $LD_ACCESS_TOKEN" \
+            -H 'LD-API-Version: beta' \
+            -H 'Content-Type: application/json' \
+            --data-binary @payload.json
+          CREATED=$?
+          set -e
+          if [ "$CREATED" -ne 0 ]; then
+            echo "Create failed, attempting patch..."
+            curl -sS -f -X PATCH "$BASE/api/v2/projects/$LD_PROJECT_KEY/ai-configs/$LD_CONFIG_KEY/variations/$VAR_KEY" \
+              -H "Authorization: $LD_ACCESS_TOKEN" \
+              -H 'LD-API-Version: beta' \
+              -H 'Content-Type: application/json' \
+              --data-binary @payload.json
+          fi
+
+  rollout:
+    if: github.event.inputs.action == 'rollout'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate inputs
+        run: |
+          if [ -z "${{ github.event.inputs.percent }}" ] || [ -z "${{ github.event.inputs.candidate }}" ] || [ -z "${{ github.event.inputs.control }}" ]; then
+            echo "percent, candidate, and control inputs are required for rollout" && exit 1
+          fi
+
+      - name: Apply rollout via semantic patch
+        env:
+          LD_ACCESS_TOKEN: ${{ secrets.LD_ACCESS_TOKEN }}
+          LD_PROJECT_KEY: ${{ secrets.LD_PROJECT_KEY }}
+          LD_CONFIG_KEY: ${{ secrets.LD_CONFIG_KEY }}
+          LD_ENV_KEY: ${{ secrets.LD_ENV_KEY }}
+        run: |
+          PERCENT=${{ github.event.inputs.percent }}
+          CAND='${{ github.event.inputs.candidate }}'
+          CTRL='${{ github.event.inputs.control }}'
+          CAND_WEIGHT=$(python - << 'PY'
+          import math, os
+          p=float(os.environ['PERCENT'])
+          print(int(round(max(0,min(100,p))*1000)))
+          PY
+          )
+          CTRL_WEIGHT=$((100000 - CAND_WEIGHT))
+          cat > patch.json << JSON
+          {
+            "updateFallthrough": {
+              "rollout": {
+                "rolloutContextKind": "user",
+                "bucketBy": "key",
+                "variations": [
+                  {"variation": "$CAND", "weight": $CAND_WEIGHT},
+                  {"variation": "$CTRL", "weight": $CTRL_WEIGHT}
+                ]
+              }
+            }
+          }
+          JSON
+          curl -sS -f -X PATCH "https://app.launchdarkly.com/api/v2/projects/$LD_PROJECT_KEY/environments/$LD_ENV_KEY/ai-configs/$LD_CONFIG_KEY/targeting" \
+            -H "Authorization: $LD_ACCESS_TOKEN" \
+            -H 'LD-API-Version: beta' \
+            -H 'Content-Type: application/json; domain-model=launchdarkly.semanticpatch' \
+            --data-binary @patch.json
+
+

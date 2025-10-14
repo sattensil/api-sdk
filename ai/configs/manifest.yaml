@@ -1,0 +1,149 @@
+# AI CI/CD Configuration Manifest
+# This file defines AI model configurations, rollout strategies, and approval requirements
+
+project:
+  key: ai-ci-cd-demo
+  name: AI CI/CD Demo
+  description: Demonstrates AI model deployment with progressive rollout and approvals
+
+ai_config:
+  key: support_assistant
+  name: Support Assistant
+  description: Customer support chatbot with A/B testing
+  mode: agent
+
+  # Control variation (baseline/production)
+  control:
+    key: control
+    name: Control
+    provider: Mistral
+    model: mistral-small-latest
+    instructions: |
+      You are a conservative, helpful customer support assistant.
+      Always provide safe, standard responses.
+      Keep answers concise and professional.
+      If unsure, offer to escalate to a human agent.
+    parameters:
+      temperature: 0.1
+      max_tokens: 1024
+      top_p: 1.0
+
+  # Candidate variation (experiment)
+  candidate:
+    key: candidate
+    name: Candidate
+    provider: Mistral
+    model: mistral-small-latest  # Using same model, different parameters/instructions
+    instructions: |
+      You are an intelligent, helpful customer support assistant.
+      Provide detailed, contextual responses tailored to the customer's needs.
+      Use reasoning to solve complex problems.
+      Be friendly and conversational while remaining professional.
+      Take time to understand the user's context before responding.
+    parameters:
+      temperature: 0.7  # Higher temperature for more creative responses
+      max_tokens: 1024
+      top_p: 0.95
+
+    # Rollout strategy specific to this candidate
+    rollout:
+      enabled: true
+
+      # Progressive rollout stages (percentage of traffic)
+      stages: [5, 25, 50, 100]
+
+      # Wait time between stages (minutes)
+      wait_time_minutes: 30
+
+      # Minimum number of samples before auto-progressing
+      min_samples_per_stage: 100
+
+      # Auto-progress conditions (all must be met)
+      auto_progress_if:
+        max_error_rate: 0.05           # Error rate < 5%
+        max_latency_p95_ms: 3000       # 95th percentile latency < 3s
+
+      # Auto-rollback triggers (any can trigger)
+      auto_rollback_if:
+        error_rate_threshold: 0.10          # Error rate > 10%
+        latency_increase_factor: 2.0        # Latency 2x worse than control
+        error_spike_threshold: 5            # 5 consecutive errors
+
+      # Notifications
+      notifications:
+        on_progress:
+          enabled: true
+          channels: ["slack"]
+        on_completion:
+          enabled: true
+          channels: ["slack"]
+        on_rollback:
+          enabled: true
+          channels: ["slack"]
+
+        slack_webhook_env: SLACK_WEBHOOK_URL
+
+# Environment-specific settings
+# Maps to your existing LaunchDarkly environments
+environments:
+  # Test environment (used for staging/pre-production testing)
+  test:
+    key: test
+    name: Test
+    enabled: true
+    auto_deploy: true              # Auto-deploy on PR merge to develop branch
+    require_approval: false         # No approval needed for test
+    sdk_key_env: LD_SDK_KEY_TEST   # Environment variable for SDK key
+
+  # Production environment (live/customer-facing)
+  production:
+    key: production
+    name: Production
+    enabled: true
+    auto_deploy: false              # Manual trigger only (after approval)
+    require_approval: true          # Requires approval before deployment
+    sdk_key_env: LD_SDK_KEY_PRODUCTION
+
+    # Approval settings for production
+    approval:
+      min_approvers: 1
+      approver_roles:
+        - "AI Safety Team"
+        - "Product Manager"
+      approval_timeout_hours: 48
+
+      # Approval request template
+      request_template: |
+        ## AI Model Change Request
+
+        **Candidate Model:** {candidate.provider} - {candidate.model}
+        **Current Model:** {control.provider} - {control.model}
+
+        ### Changes
+        - Model: {control.model} → {candidate.model}
+        - Temperature: {control.parameters.temperature} → {candidate.parameters.temperature}
+
+        ### Rollout Plan
+        - Stages: {rollout.stages}
+        - Wait time: {rollout.wait_time_minutes} minutes between stages
+
+        ### Success Criteria
+        - Max error rate: {rollout.auto_progress_if.max_error_rate}
+        - Max latency (p95): {rollout.auto_progress_if.max_latency_p95_ms}ms
+
+        ### Rollback Triggers
+        - Error rate > {rollout.auto_rollback_if.error_rate_threshold}
+        - Latency {rollout.auto_rollback_if.latency_increase_factor}x worse
+
+        **Staging Tests:** Passed
+        **Ready for production deployment**
+
+# Integration settings
+integrations:
+  launchdarkly:
+    api_key_env: LD_API_KEY
+    base_url: https://app.launchdarkly.com
+
+  mistral:
+    api_key_env: MISTRAL_API_KEY
+    base_url: https://api.mistral.ai

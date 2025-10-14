@@ -1,0 +1,6 @@
+Flask==3.0.0
+flask-cors==4.0.0
+launchdarkly-server-sdk==9.3.0
+launchdarkly-ai-server-sdk
+mistralai==0.1.8
+python-dotenv==1.0.0
