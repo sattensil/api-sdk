@@ -58,3 +58,4 @@ logs/
 # Project-specific
 *.sqlite
 *.db
+FILE_GUIDE.md

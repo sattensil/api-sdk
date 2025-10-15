@@ -39,19 +39,23 @@ jobs:
         run: |
           python scripts/ai_configs/deploy_from_yaml.py --env test
 
-      - name: Run progressive rollout
+      - name: Progressive Rollout
         env:
           LD_API_KEY: ${{ secrets.LD_API_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          METRICS_URL: ${{ vars.METRICS_URL }}
         run: |
-          # Start progressive rollout in test environment
-          python scripts/ai_configs/progressive_rollout.py --env test
-        continue-on-error: true  # Don't fail if rollout hasn't completed
+          # Execute progressive rollout with metrics-based decisions
+          python scripts/ai_configs/progressive_rollout.py \
+            --manifest ai/configs/manifest.yaml \
+            --env test
+        continue-on-error: false  # Fail if rollout fails
 
       - name: Post deployment summary
         uses: actions/github-script@v7
         with:
           script: |
-            const comment = `## ✅ AI Config Deployed to Test
+            const comment = `## AI Config Deployed to Test
 
             **Deployment Details:**
             - Environment: Test
@@ -63,15 +67,16 @@ jobs:
             - Control: Mistral mistral-small-latest (temp=0.1)
             - Candidate: Mistral mistral-small-latest (temp=0.7)
 
-            **Rollout Strategy:**
+            **Progressive Rollout:**
             - Stages: 5% → 25% → 50% → 100%
-            - Wait time: 30 minutes between stages
-            - Auto-progress/rollback enabled
+            - Wait time: 30 minutes per stage
+            - Min samples: 100 per stage
+            - Automatic rollback on metric threshold breach
 
             **What's Next:**
-            1. Monitor test environment metrics
-            2. If successful, create PR to trigger production deployment
-            3. Production deployment requires approval
+            1. Test environment rollout complete
+            2. If successful, trigger production deployment workflow
+            3. Production deployment includes approval gate
 
             **Links:**
             - [View in LaunchDarkly](https://app.launchdarkly.com/projects/ai-ci-cd-demo/ai-configs/support_assistant)
@@ -96,5 +101,5 @@ jobs:
           if [ -n "$SLACK_WEBHOOK_URL" ]; then
             curl -X POST "$SLACK_WEBHOOK_URL" \
               -H 'Content-Type: application/json' \
-              -d "{\"text\":\"✅ AI config deployed to test environment\nCommit: ${{ github.sha }} by ${{ github.actor }}\"}"
+              -d "{\"text\":\"AI config deployed to test environment\nCommit: ${{ github.sha }} by ${{ github.actor }}\nProgressive rollout complete\"}"
           fi

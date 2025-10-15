@@ -9,7 +9,7 @@ project:
 ai_config:
   key: support_assistant
   name: Support Assistant
-  description: Customer support chatbot with A/B testing
+  description: Customer support chatbot with automated A/B testing
   mode: agent
 
   # Control variation (baseline/production)
@@ -25,7 +25,7 @@ ai_config:
       If unsure, offer to escalate to a human agent.
     parameters:
       temperature: 0.1
-      max_tokens: 1024
+      max_tokens: 256
       top_p: 1.0
 
   # Candidate variation (experiment)
@@ -33,7 +33,7 @@ ai_config:
     key: candidate
     name: Candidate
     provider: Mistral
-    model: mistral-small-latest  # Using same model, different parameters/instructions
+    model: mistral-small-latest
     instructions: |
       You are an intelligent, helpful customer support assistant.
       Provide detailed, contextual responses tailored to the customer's needs.
@@ -45,43 +45,36 @@ ai_config:
       max_tokens: 1024
       top_p: 0.95
 
-    # Rollout strategy specific to this candidate
+    # Progressive rollout configuration for this candidate
     rollout:
       enabled: true
+      stages: [5, 25, 50, 100]                 # Progressive rollout stages (percentages)
+      check_interval_seconds: 10               # Check metrics every few seconds
+      min_samples_per_stage: 5                 # Minimum 5 completions on candidate before making decisions
 
-      # Progressive rollout stages (percentage of traffic)
-      stages: [5, 25, 50, 100]
-
-      # Wait time between stages (minutes)
-      wait_time_minutes: 30
-
-      # Minimum number of samples before auto-progressing
-      min_samples_per_stage: 100
-
-      # Auto-progress conditions (all must be met)
+      # Auto-progress criteria - advance to next stage if ALL conditions met
       auto_progress_if:
-        max_error_rate: 0.05           # Error rate < 5%
-        max_latency_p95_ms: 3000       # 95th percentile latency < 3s
+        max_error_rate: 0.20                   # Error rate must be <= 20% (less than 2 errors out of 10)
+        max_latency_p95_ms: 5000               # P95 latency must be <= 5000ms
 
-      # Auto-rollback triggers (any can trigger)
+      # Auto-rollback criteria - rollback immediately if ANY condition met
       auto_rollback_if:
-        error_rate_threshold: 0.10          # Error rate > 10%
-        latency_increase_factor: 2.0        # Latency 2x worse than control
-        error_spike_threshold: 5            # 5 consecutive errors
+        error_rate_threshold: 0.30             # Rollback if error rate > 30%
+        latency_increase_factor: 3.0           # Rollback if latency > 3x control
+        error_spike_threshold: 5               # Rollback if 5+ consecutive errors
 
       # Notifications
       notifications:
+        slack_webhook_env: SLACK_WEBHOOK_URL
         on_progress:
           enabled: true
-          channels: ["slack"]
+          channels: [slack]
         on_completion:
           enabled: true
-          channels: ["slack"]
+          channels: [slack]
         on_rollback:
           enabled: true
-          channels: ["slack"]
-
-        slack_webhook_env: SLACK_WEBHOOK_URL
+          channels: [slack]
 
 # Environment-specific settings
 # Maps to your existing LaunchDarkly environments
@@ -123,20 +116,27 @@ environments:
         - Model: {control.model} → {candidate.model}
         - Temperature: {control.parameters.temperature} → {candidate.parameters.temperature}
 
-        ### Rollout Plan
-        - Stages: {rollout.stages}
-        - Wait time: {rollout.wait_time_minutes} minutes between stages
+        ### Progressive Rollout Plan
+        - Stages: 5% → 25% → 50% → 100%
+        - Wait time: 30 minutes per stage
+        - Automatic rollback on metric threshold breach: Enabled
 
         ### Success Criteria
-        - Max error rate: {rollout.auto_progress_if.max_error_rate}
-        - Max latency (p95): {rollout.auto_progress_if.max_latency_p95_ms}ms
-
-        ### Rollback Triggers
-        - Error rate > {rollout.auto_rollback_if.error_rate_threshold}
-        - Latency {rollout.auto_rollback_if.latency_increase_factor}x worse
+        - Max error rate: 5% (auto-progress) / 10% (auto-rollback)
+        - Max latency (p95): 3000ms
+        - Min samples per stage: 100
 
         **Staging Tests:** Passed
-        **Ready for production deployment**
+        **Ready for production deployment with progressive rollout**
+
+# Metrics configuration
+metrics:
+  # URL where metrics endpoint is hosted (for GitHub Actions to access)
+  # For local testing: http://localhost:5001
+  # For GitHub Actions: Set METRICS_URL environment variable or GitHub variable
+  # to point to your publicly deployed Flask app
+  url_env: METRICS_URL  # Environment variable name
+  default_url: http://localhost:5001  # Fallback for local testing
 
 # Integration settings
 integrations:

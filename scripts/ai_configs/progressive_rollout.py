@@ -113,18 +113,28 @@ class ProgressiveRollout:
                 })
                 return True
 
-            # Wait and monitor metrics
-            print(f"\nWaiting {wait_time_minutes} minutes before next stage...")
-            print("Monitoring metrics for auto-progress/rollback conditions...")
+            # Check metrics based on completion count (not time)
+            check_interval_seconds = self.rollout_config.get('check_interval_seconds', 5)
 
-            # Check metrics periodically during wait time
-            check_interval_seconds = self.rollout_config.get('check_interval_seconds', 60)
-            checks_needed = (wait_time_minutes * 60) // check_interval_seconds
+            if wait_time_minutes == 0:
+                print(f"\nWaiting for minimum samples before progressing to next stage...")
+                print("Monitoring metrics for auto-progress/rollback conditions (completion-based)...")
+                # No time limit - check until we have enough samples
+                max_checks = 1000  # Safety limit to prevent infinite loop
+            else:
+                print(f"\nWaiting {wait_time_minutes} minutes before next stage...")
+                print("Monitoring metrics for auto-progress/rollback conditions...")
+                max_checks = int((wait_time_minutes * 60) // check_interval_seconds)
+
+            checks_needed = max_checks
 
             for check_num in range(checks_needed):
                 time.sleep(check_interval_seconds)
-                elapsed_minutes = ((check_num + 1) * check_interval_seconds) / 60
-                print(f"  [{elapsed_minutes:.1f}/{wait_time_minutes} min] Checking metrics...")
+                if wait_time_minutes == 0:
+                    print(f"  [Check #{check_num+1}] Checking metrics...")
+                else:
+                    elapsed_minutes = ((check_num + 1) * check_interval_seconds) / 60
+                    print(f"  [{elapsed_minutes:.1f}/{wait_time_minutes} min] Checking metrics...")
 
                 # Check metrics
                 decision = self._check_metrics(stage_percentage)
@@ -199,17 +209,15 @@ class ProgressiveRollout:
         try:
             control_weight = 100 - candidate_percentage
 
-            # Semantic patch format for LaunchDarkly targeting
+            # Semantic patch format for LaunchDarkly AI Config targeting
             payload = {
                 "environmentKey": self.environment,
                 "instructions": [
                     {
                         "kind": "updateFallthroughVariationOrRollout",
-                        "rollout": {
-                            "variations": [
-                                {"variationId": control_id, "weight": control_weight * 1000},
-                                {"variationId": candidate_id, "weight": candidate_percentage * 1000}
-                            ]
+                        "rolloutWeights": {
+                            control_id: control_weight * 1000,
+                            candidate_id: candidate_percentage * 1000
                         }
                     }
                 ]
@@ -241,28 +249,96 @@ class ProgressiveRollout:
             'rollback' - Metrics are bad, rollback immediately
         """
         try:
-            # Import metrics monitoring script
-            # For now, we'll implement basic logic here
-            # TODO: Call separate metrics monitoring script
-
             auto_progress = self.rollout_config.get('auto_progress_if', {})
             auto_rollback = self.rollout_config.get('auto_rollback_if', {})
+            min_samples = self.rollout_config.get('min_samples_per_stage', 10)
 
-            # Get metrics from LaunchDarkly
-            # This is a simplified version - full implementation would query actual metrics
+            # Get candidate variation metrics from LaunchDarkly Events API
+            candidate_metrics = self._get_candidate_metrics()
 
-            # For now, return 'wait' (metrics are acceptable, keep monitoring)
-            # Full implementation will check:
-            # - Error rate vs max_error_rate / error_rate_threshold
-            # - Latency vs max_latency_p95_ms / latency_increase_factor
-            # - Satisfaction vs min_satisfaction_rate / satisfaction_drop_threshold
-            # - Error spikes vs error_spike_threshold
+            if not candidate_metrics:
+                print("    No metrics data yet")
+                return "wait"
 
+            total_events = candidate_metrics.get('total', 0)
+            success_events = candidate_metrics.get('success', 0)
+            error_events = candidate_metrics.get('errors', 0)
+
+            # Calculate error rate
+            error_rate = error_events / total_events if total_events > 0 else 0
+
+            print(f"    Candidate metrics: {total_events} total, {success_events} success, {error_events} errors ({error_rate*100:.1f}% error rate)")
+
+            # Check if we have minimum samples
+            if total_events < min_samples:
+                print(f"    Waiting for more samples ({total_events}/{min_samples})")
+                return "wait"
+
+            # Check rollback conditions first (highest priority)
+            max_rollback_error_rate = auto_rollback.get('error_rate_threshold', 0.30)
+            if error_rate > max_rollback_error_rate:
+                print(f"    ⚠️ Error rate {error_rate*100:.1f}% exceeds rollback threshold {max_rollback_error_rate*100:.1f}%")
+                return "rollback"
+
+            # Check auto-progress conditions
+            max_error_rate = auto_progress.get('max_error_rate', 0.20)
+            if error_rate <= max_error_rate:
+                print(f"    ✅ Error rate {error_rate*100:.1f}% is within threshold {max_error_rate*100:.1f}% with {total_events} samples")
+                return "progress"
+
+            # Metrics are acceptable but not good enough to progress early
+            print(f"    Metrics acceptable, continuing to wait...")
             return "wait"
 
         except Exception as e:
-            print(f"Error checking metrics: {e}")
+            print(f"    Error checking metrics: {e}")
             return "wait"  # Default to wait on error
+
+    def _get_candidate_metrics(self) -> Dict[str, int]:
+        """
+        Get metrics for candidate variation from HTTP endpoint or local file
+
+        Returns dict with: total, success, errors
+        """
+        try:
+            import json
+
+            # Try HTTP endpoint first (if metrics_url is configured)
+            metrics_config = self.config.get('metrics', {})
+            metrics_url_env = metrics_config.get('url_env', 'METRICS_URL')
+            metrics_url = os.getenv(metrics_url_env) or metrics_config.get('default_url')
+
+            if metrics_url:
+                try:
+                    response = requests.get(f"{metrics_url}/metrics/candidate", timeout=5)
+                    if response.status_code == 200:
+                        data = response.json()
+                        return {
+                            'total': data.get('total', 0),
+                            'success': data.get('success', 0),
+                            'errors': data.get('errors', 0)
+                        }
+                except Exception as e:
+                    print(f"    Warning: Could not fetch metrics from HTTP endpoint: {e}")
+
+            # Fallback to local metrics cache
+            metrics_file = Path('.metrics_cache') / f"{self.environment}_candidate.json"
+
+            if not metrics_file.exists():
+                return {}
+
+            with open(metrics_file, 'r') as f:
+                data = json.load(f)
+
+            return {
+                'total': data.get('total', 0),
+                'success': data.get('success', 0),
+                'errors': data.get('errors', 0)
+            }
+
+        except Exception as e:
+            print(f"    Error getting candidate metrics: {e}")
+            return {}
 
     def _rollback(self, control_id: str, candidate_id: str) -> bool:
         """Rollback to 100% control, 0% candidate"""

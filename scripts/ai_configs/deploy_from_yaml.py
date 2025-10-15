@@ -40,6 +40,7 @@ class AIConfigDeployer:
         self.config: Dict[str, Any] = {}
         self.project_key: str = ""
         self.ai_config_key: str = ""
+        self.candidate_variation_id: Optional[str] = None
 
     def deploy(self) -> bool:
         """Execute deployment"""
@@ -245,6 +246,7 @@ class AIConfigDeployer:
             print(f"Error deploying candidate: {e}")
             return False
 
+
     def _get_sdk_key(self) -> Optional[str]:
         """Fetch SDK key for the current environment"""
         try:
@@ -353,6 +355,14 @@ class AIConfigDeployer:
 
             if response.status_code in [200, 201]:
                 print(f"✓ Variation '{variation_key}' deployed")
+
+                # Store the variation ID if this is the candidate
+                if variation_key == 'candidate':
+                    variation_data = response.json()
+                    self.candidate_variation_id = variation_data.get('_id')
+                    if self.candidate_variation_id:
+                        print(f"  Captured variation ID: {self.candidate_variation_id}")
+
                 time.sleep(0.5)
                 return True
             elif response.status_code == 409:

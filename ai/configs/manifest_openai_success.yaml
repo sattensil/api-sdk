@@ -1,0 +1,99 @@
+# AI CI/CD Configuration Manifest - OpenAI Success Test
+# Uses OpenAI for successful rollout testing (better rate limits)
+
+project:
+  key: ai-ci-cd-demo
+  name: AI CI/CD Demo
+  description: Demonstrates AI model deployment with progressive rollout and approvals
+
+ai_config:
+  key: support_assistant
+  name: Support Assistant
+  description: Customer support chatbot with A/B testing
+  mode: agent
+
+  # Control variation (baseline/production)
+  control:
+    key: control
+    name: Control
+    provider: OpenAI
+    model: gpt-4o-mini  # Cheap OpenAI model
+    instructions: |
+      You are a conservative, helpful customer support assistant.
+      Always provide safe, standard responses.
+      Keep answers concise and professional.
+    parameters:
+      temperature: 0.1
+      max_tokens: 256
+      top_p: 1.0
+
+  # Candidate variation (experiment)
+  candidate:
+    key: candidate
+    name: Candidate
+    provider: OpenAI
+    model: gpt-4o-mini  # Same model, different prompts/params
+    instructions: |
+      You are an intelligent, helpful customer support assistant.
+      Provide detailed, contextual responses tailored to the customer's needs.
+      Be friendly and conversational while remaining professional.
+    parameters:
+      temperature: 0.7
+      max_tokens: 512
+      top_p: 0.95
+
+    # Progressive rollout configuration for this candidate
+    rollout:
+      enabled: true
+      stages: [5, 25, 50, 100]                 # Progressive rollout stages (percentages)
+      wait_time_minutes: 0                     # No time-based waiting - purely completion-based
+      check_interval_seconds: 5                # Check metrics every 5 seconds
+      min_samples_per_stage: 5                 # Minimum 5 completions on candidate before making decisions
+
+      # Auto-progress criteria - advance to next stage if ALL conditions met
+      auto_progress_if:
+        max_error_rate: 0.20                   # Error rate must be <= 20%
+
+      # Auto-rollback criteria - rollback immediately if ANY condition met
+      auto_rollback_if:
+        error_rate_threshold: 0.30             # Rollback if error rate > 30%
+
+      # Notifications
+      notifications:
+        slack_webhook_env: SLACK_WEBHOOK_URL
+        on_progress:
+          enabled: true
+          channels: [slack]
+        on_completion:
+          enabled: true
+          channels: [slack]
+        on_rollback:
+          enabled: true
+          channels: [slack]
+
+# Environment-specific settings
+environments:
+  test:
+    key: test
+    name: Test
+    enabled: true
+    auto_deploy: true
+    require_approval: false
+    sdk_key_env: LD_SDK_KEY_TEST
+
+  production:
+    key: production
+    name: Production
+    enabled: true
+    auto_deploy: false
+    require_approval: true
+    sdk_key_env: LD_SDK_KEY_PRODUCTION
+
+# Integration settings
+integrations:
+  launchdarkly:
+    api_key_env: LD_API_KEY
+    base_url: https://app.launchdarkly.com
+
+  openai:
+    api_key_env: OPENAI_API_KEY

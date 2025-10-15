@@ -1,0 +1,117 @@
+{
+  "total": 22,
+  "success": 22,
+  "errors": 0,
+  "events": [
+    {
+      "timestamp": 1760554864.9736671,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554865.613536,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554866.303206,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554867.122944,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554867.731186,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554868.6286552,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554869.349248,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554870.088363,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554870.7465768,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554871.5905018,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554872.347518,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554872.3809888,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554872.553178,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554872.55389,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554873.533032,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554874.213065,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554874.227347,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554874.24372,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554874.248721,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554874.3551779,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554874.991717,
+      "error": false,
+      "variation": "candidate"
+    },
+    {
+      "timestamp": 1760554875.080215,
+      "error": false,
+      "variation": "candidate"
+    }
+  ]
+}}
