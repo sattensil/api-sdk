@@ -1,5 +1,9 @@
 name: Deploy AI Config to Test
 
+concurrency:
+  group: deploy-test-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   push:
     branches:

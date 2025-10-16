@@ -1,5 +1,9 @@
 name: Deploy AI Config to Production
 
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:  # Manual trigger only
 
